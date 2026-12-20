@@ -1,0 +1,25 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: pip install -e ".[dev]"
+      - run: pytest -q
+      - name: Scan the example certificates (they have planted problems, so exit code 1 is expected)
+        run: |
+          python examples/make_examples.py
+          set +e
+          certwatch scan examples/out --format json -o report.json --fail-on high
+          code=$?
+          set -e
+          test "$code" -eq 1
+          python -c "import json; r=json.load(open('report.json')); c=r['counts']; assert r['certificates']==12 and c=={'critical':1,'high':4,'medium':3,'low':2,'info':1}, (r['certificates'], c); print(c)"
+          certwatch scan examples/out --format alerts --min-severity high
